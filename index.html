@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Helados Gianelli. El auténtico helado artesanal de Mar del Plata. Delivery, sucursales y los mejores sabores.">
+    <title>Gianelli Helados | Mar del Plata</title>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* --- VARIABLES DE COLOR (La paleta de Gianelli Modenizada) --- */
+        :root {
+            --color-rojo -gianelli: #003B73; /* Rojo profundo */
+            --color-acento-crema: #F4E4C1;  /* Un dorado crema para lo artesanal */
+            --color-blanco: #ffffff;
+            --color-texto-oscuro: #333333;
+            --color-gris-claro: #f8f9fa;
+        }
+
+        /* --- RESET BÁSICO --- */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Lato', sans-serif;
+            line-height: 1.6;
+            color: var(--color-texto-oscuro);
+            background-color: var(--color-blanco);
+        }
+
+        h1, h2, h3 {
+            font-family: 'Playfair Display', serif;
+            color: var(--color-rojo-gianelli);
+        }
+
+        a {
+            text-decoration: none;
+            color: inherit;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 1200px;
+            margin: auto;
+            padding: 0 20px;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 12px 30px;
+            border-radius: 30px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .btn-primary {
+            background-color: var(--color-azul-gianelli);
+            color: var(--color-blanco);
+            border: 2px solid var(--color-azul-gianelli);
+        }
+
+        .btn-primary:hover {
+            background-color: var(--color-acento-crema);
+            color: var(--color-azul-gianelli);
+            border-color: var(--color-acento-crema);
+        }
+
+        /* --- HEADER & NAV --- */
+        header {
+            background-color: var(--color-blanco);
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            position: fixed;
+            width: 100%;
+            z-index: 100;
+        }
+
+        .navbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 0;
+        }
+
+        .logo {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: var(--color-azul-gianelli);
+        }
+
+        .nav-links {
+            list-style: none;
+            display: flex;
+        }
+
+        .nav-links li a {
+            margin-left: 25px;
+            font-weight: 700;
+            color: var(--color-azul-gianelli);
+            font-size: 0.9rem;
+            text-transform: uppercase;
+        }
+
+        /* --- HERO SECTION (La primera impresión) --- */
+        #hero {
+            /* FOTO DE FONDO: Reemplazar esta URL por una foto increíble de un helado Gianelli */
+            background-image: linear-gradient(rgba(0, 59, 115, 0.7), rgba(0, 59, 115, 0.5)), url('https://images.unsplash.com/photo-1563589173248-31d2b3723913?ixlib=rb-4.0.3&auto=format&fit=crop&w=1350&q=80');
+            background-size: cover;
+            background-position: center;
+            height: 85vh; /* Ocupa el 85% de la altura de la pantalla */
+            display: flex;
+            align-items: center;
+            text-align: center;
+            color: var(--color-blanco);
+            margin-top: 60px; /* Para compensar el header fijo */
+        }
+
+        #hero h1 {
+            color: var(--color-blanco);
+            font-size: 3.5rem;
+            margin-bottom: 20px;
+        }
+
+        #hero p {
+            font-size: 1.2rem;
+            margin-bottom: 30px;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        /* --- SECCIÓN DE CALIDAD --- */
+        #calidad {
+            padding: 80px 0;
+            background-color: var(--color-gris-claro);
+            text-align: center;
+        }
+
+        .calidad-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 40px;
+            margin-top: 50px;
+        }
+
+        .calidad-item h3 {
+            margin-bottom: 15px;
+        }
+
+        /* --- SECCIÓN PRODUCTOS DESTACADOS --- */
+        #destacados {
+            padding: 80px 0;
+        }
+        .section-title {
+            text-align: center;
+            margin-bottom: 50px;
+            font-size: 2.5rem;
+        }
+
+        .productos-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 30px;
+        }
+
+        .producto-card {
+            background: var(--color-blanco);
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.08);
+            transition: transform 0.3s ease;
+        }
+
+        .producto-card:hover {
+            transform: translateY(-10px);
+        }
+
+        /* FOTOS DE PRODUCTO: Reemplazar estas URLs */
+        .card-img-1 { height: 250px; background: url('https://images.unsplash.com/photo-1557142046-c704a3dfba8c?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80') center/cover; }
+        .card-img-2 { height: 250px; background: url('https://images.unsplash.com/photo-1501443762994-82bd5dace89a?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80') center/cover; }
+        .card-img-3 { height: 250px; background: url('https://images.unsplash.com/photo-1579954115545-a95591f289f1?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80') center/cover; }
+
+        .card-info { padding: 25px; text-align: center; }
+        .card-info h3 { font-size: 1.5rem; margin-bottom: 10px; }
+
+        /* --- FOOTER --- */
+        footer {
+            background-color: var(--color-azul-gianelli);
+            color: var(--color-blanco);
+            padding: 60px 0 30px;
+            text-align: center;
+        }
+
+        .footer-content h2 {
+            color: var(--color-acento-crema);
+            margin-bottom: 20px;
+        }
+        
+        .contacto-info p {
+            margin-bottom: 10px;
+        }
+
+        .copyright {
+            margin-top: 40px;
+            font-size: 0.8rem;
+            opacity: 0.7;
+        }
+
+        /* --- RESPONSIVE (Para Celulares) --- */
+        @media (max-width: 768px) {
+            .nav-links { display: none; } /* Ocultamos menú en celu por ahora */
+            #hero h1 { font-size: 2.5rem; }
+            .navbar { justify-content: center; }
+        }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="container navbar">
+            <div class="logo">Gianelli Helados</div>
+            <ul class="nav-links">
+                <li><a href="#destacados">Sabores</a></li>
+                <li><a href="#">Sucursales</a></li>
+                <li><a href="#footer">Contacto</a></li>
+                <li style="margin-left: 30px;"><a href="#" class="btn btn-primary">Pedir Online</a></li>
+            </ul>
+        </div>
+    </header>
+
+    <main>
+        <section id="hero">
+            <div class="container">
+                <h1>El Auténtico Helado Artesanal de Mar del Plata</h1>
+                <p>Tradición, cremosidad y los sabores que ya conocés, listos para disfrutar.</p>
+                <a href="#" class="btn btn-primary" style="background-color: var(--color-acento-crema); color: var(--color-azul-gianelli); border: none;">VER SUCURSALES</a>
+            </div>
+        </section>
+
+        <section id="calidad">
+            <div class="container">
+                <h2>¿Por qué elegir Gianelli?</h2>
+                <div class="calidad-grid">
+                    <div class="calidad-item">
+                        <h3>🍦 100% Artesanal</h3>
+                        <p>Elaborado diariamente con recetas tradicionales y materias primas seleccionadas.</p>
+                    </div>
+                    <div class="calidad-item">
+                        <h3>📍 Siempre Cerca</h3>
+                        <p>Múltiples sucursales en Mar del Plata para que tu helado nunca esté lejos.</p>
+                    </div>
+                    <div class="calidad-item">
+                        <h3>🚀 Delivery Rápido</h3>
+                        <p>El mejor sistema de pedidos online para recibirlo en la puerta de tu casa.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="destacados">
+            <div class="container">
+                <h2 class="section-title">Nuestros Favoritos</h2>
+                <div class="productos-grid">
+                    <div class="producto-card">
+                        <div class="card-img-1"></div>
+                        <div class="card-info">
+                            <h3>Cucuruchos Únicos</h3>
+                            <p>La combinación perfecta de crocante y cremosidad.</p>
+                        </div>
+                    </div>
+                    <div class="producto-card">
+                        <div class="card-img-2"></div>
+                        <div class="card-info">
+                            <h3>Potes para Compartir</h3>
+                            <p>Ideal para familias o maratones de series. ¡Elegí tus gustos!</p>
+                        </div>
+                    </div>
+                    <div class="producto-card">
+                        <div class="card-img-3"></div>
+                        <div class="card-info">
+                            <h3>Postres Helados</h3>
+                            <p>La solución perfecta para tus eventos y celebraciones.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer id="footer">
+        <div class="container footer-content">
+            <h2>Gianelli Helados</h2>
+            <div class="contacto-info">
+                 <p>Email: info@gianellionline.com.ar</p>
+                <p>Mar del Plata, Argentina</p>
+                <p>Delivery: 0800 • 222 • GIANELLI</p>
+            </div>
+            <p class="copyright">© 2024 Gianelli Helados. Todos los derechos reservados.</p>
+        </div>
+    </footer>
+
+</body>
+</html>

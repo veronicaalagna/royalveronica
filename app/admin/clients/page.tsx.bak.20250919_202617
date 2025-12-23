@@ -1,0 +1,53 @@
+
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import ClientRowActions from "./ClientRowActions";
+export default async function ClientsPage(){
+  const clients = await prisma.client.findMany({ orderBy: { createdAt: "desc" }});
+  return (
+    <main className="container">
+      
+      <div className="toolbar">
+        <Link href="/admin" className="btn btn-secondary">a MenAº</Link>
+        <h1 style={{fontSize:24, fontWeight:700, margin:0}}>Clientes</h1>
+        <Link href="/admin/clients/new" className="btn btn-primary">+ Nuevo</Link>
+      </div>
+
+      <div className="table-wrap card" style={{marginTop:12}}>
+        <table className="table rt">
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>TelA©fono</th>
+              <th>Documento</th>
+              <th>Email</th>
+              <th>DirecciA³n</th>
+              <th>CP</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {clients.map((c:any)=>(
+              <tr key={c.id}>
+                <td data-th="Nombre">
+                  <Link href={`/admin/clients/${c.id}`} className="btn btn-link">{c.fullName}</Link>
+                </td>
+                <td data-th="TelA©fono">{c.phone ?? "-"}</td>
+                <td data-th="Documento">{c.documentNo ?? "-"}</td>
+                <td data-th="Email">{c.email ?? "-"}</td>
+                <td data-th="DirecciA³n">{c.address ?? "-"}</td>
+                <td data-th="CP">{c.zip ?? "-"}</td>
+                <td data-th="Acciones">
+                  <div className="row-actions" style={{display:"flex", gap:8, flexWrap:"wrap"}}>
+                    <ClientRowActions client={c} />
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {clients.length===0 && <tr><td colSpan={7} style={{padding:"16px 8px"}}>Sin clientes aAºn.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </main>
+  );
+}

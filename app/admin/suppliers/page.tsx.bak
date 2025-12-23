@@ -1,0 +1,201 @@
+
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import SupplierDeleteButton from "./SupplierDeleteButton";
+const money = (n:number)=> new Intl.NumberFormat("es-AR",{ style:"currency", currency:"ARS", maximumFractionDigits:0 }).format(n||0);
+
+function invItemAmount(it:any){
+  const unit = Number(it.unitCostNoVat ?? it.unitPrice ?? 0);
+  return unit * Number(it.qty || 0);
+}
+
+type SearchParams = { q?: string };
+
+export default async function SuppliersPage({ searchParams }: { searchParams: Promise<SearchParams> }){
+  const { q = "" } = await searchParams;
+
+  // 1) Proveedores filtrados
+  const where = q
+    ? { OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { cuit: { contains: q, mode: "insensitive" } },
+      ] }
+    : undefined;
+  const suppliers = await prisma.supplier.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+  });
+
+  const supplierIds = suppliers.map(s => s.id);
+  if (suppliers.length === 0) {
+    return (
+      <main className="container">
+      
+        <div className="toolbar">
+          <Link href="/admin" className="btn btn-secondary">← Menu</Link>
+          <h1 style={{fontSize:24, fontWeight:700, margin:0}}>Proveedores</h1>
+          <Link href="/admin/suppliers/new" className="btn btn-primary">+ Nuevo</Link>
+        </div>
+
+        <form method="GET" className="card" style={{padding:12, marginTop:12, display:"grid", gap:8}}>
+          <div className="form-grid">
+            <div className="field">
+              <span className="label">Buscar (Nombre o CUIT)</span>
+              <input className="input" name="q" defaultValue={q} placeholder="Ej: Perez o 20-..." />
+            </div>
+          </div>
+          <div style={{display:"flex", gap:10, flexWrap:"wrap"}}>
+            <button className="btn btn-primary">Buscar</button>
+            <Link href="/admin/suppliers" className="btn btn-secondary">Limpiar</Link>
+          </div>
+        </form>
+
+        <div className="card" style={{padding:12, marginTop:12}}>Sin resultados.</div>
+      </main>
+    );
+  }
+
+  // 2) Traigo ordenes e items + facturas para TODOS los proveedores filtrados
+  const orders = await prisma.purchaseOrder.findMany({
+    where: { supplierId: { in: supplierIds } },
+    include: {
+      items: { include: { product: true } },
+      invoices: { include: { items: true } },
+    },
+  });
+
+  // 3) Depositos hacia proveedor (con orderId asignado)
+  const deposits = await prisma.supplierPayment.findMany({
+    where: { supplierId: { in: supplierIds }, NOT: { orderId: null } },
+  });
+
+  // 4) Indexo por proveedor y por orden
+  const ordersBySupplier = new Map<string, any[]>();
+  for (const o of orders) {
+    const sid = o.supplierId!;
+    if (!ordersBySupplier.has(sid)) ordersBySupplier.set(sid, []);
+    ordersBySupplier.get(sid)!.push(o);
+  }
+  const depByOrder = new Map<string, number>();
+  for (const d of deposits) {
+    if (!d.orderId) continue;
+    depByOrder.set(d.orderId, (depByOrder.get(d.orderId) || 0) + d.amount);
+  }
+
+  // 5) Resumen por proveedor
+  type Sums = { base: number; coinpay: number; deposits: number; outstanding: number };
+  const rows = suppliers.map(s => {
+    const list = ordersBySupplier.get(s.id) || [];
+    const sums: Sums = { base: 0, coinpay: 0, deposits: 0, outstanding: 0 };
+
+    for (const o of list) {
+      const invTotal = o.invoices.reduce((a:any, inv:any) => a + inv.items.reduce((ai:any,it:any)=> ai + invItemAmount(it), 0), 0);
+      const base = invTotal > 0
+        ? invTotal
+        : o.items.reduce((a:any,it:any)=> a + (Number(it.qty||0) * Number(it.product?.costNoVat || 0)), 0);
+
+      const coinpay = Number(o.coinpayAdvance || 0);
+      const deps = depByOrder.get(o.id) || 0;
+
+      sums.base += base;
+      sums.coinpay += coinpay;
+      sums.deposits += deps;
+
+      if (String(o.paymentMode || "") !== "BANK_FIN") {
+        sums.outstanding += Math.max(0, base - coinpay - deps);
+      }
+    }
+
+    const allBankFin = (list.length > 0) && list.every(o => String(o.paymentMode || "") === "BANK_FIN");
+    return { supplier: s, sums, allBankFin };
+  });
+
+  // 6) Totales generales
+  const totals = rows.reduce((t, r) => {
+    t.base += r.sums.base; t.coinpay += r.sums.coinpay; t.deposits += r.sums.deposits; t.outstanding += r.sums.outstanding;
+    return t;
+  }, { base:0, coinpay:0, deposits:0, outstanding:0 });
+
+  return (
+    <main className="container">
+      
+      <div className="toolbar">
+        <Link href="/admin" className="btn btn-secondary">← Menu</Link>
+        <h1 style={{fontSize:24, fontWeight:700, margin:0}}>Proveedores</h1>
+        <div style={{display:"flex", gap:8, flexWrap:"wrap"}}>
+          <Link href="/admin/suppliers/new" className="btn btn-primary">+ Nuevo</Link>
+          <Link
+            href={`/admin/suppliers/export${q ? `?q=${encodeURIComponent(q)}` : ""}`}
+            target="_blank"
+            className="btn btn-info"
+          >
+            Exportar CSV
+          </Link>
+        </div>
+      </div>
+
+      <form method="GET" className="card" style={{padding:12, marginTop:12, display:"grid", gap:8}}>
+        <div className="form-grid">
+          <div className="field">
+            <span className="label">Buscar (Nombre o CUIT)</span>
+            <input className="input" name="q" defaultValue={q} placeholder="Ej: Perez o 20-..." />
+          </div>
+        </div>
+        <div style={{display:"flex", gap:10, flexWrap:"wrap"}}>
+          <button className="btn btn-primary">Buscar</button>
+          <Link href="/admin/suppliers" className="btn btn-secondary">Limpiar</Link>
+        </div>
+      </form>
+
+      <div className="card" style={{padding:12, marginTop:12}}>
+        <h3 style={{margin:"0 0 8px 0", fontSize:16, fontWeight:700}}>Totales</h3>
+        <div style={{display:"flex", gap:16, flexWrap:"wrap"}}>
+          <div>Base: <strong>{money(totals.base)}</strong></div>
+          <div>Coinpay: <strong>{money(totals.coinpay)}</strong></div>
+          <div>Depositos: <strong>{money(totals.deposits)}</strong></div>
+          <div>Pendiente: <strong>{money(totals.outstanding)}</strong></div>
+        </div>
+      </div>
+
+      <div className="table-wrap card" style={{marginTop:12}}>
+        <table className="table rt">
+          <thead>
+            <tr>
+              <th>Proveedor</th>
+              <th>CUIT</th>
+              <th>Banco</th>
+              <th>Cuenta</th>
+              <th>Base</th>
+              <th>Coinpay</th>
+              <th>Depositos</th>
+              <th>Pendiente</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.supplier.id}>
+                <td data-th="Proveedor">
+                  <Link href={`/admin/suppliers/${r.supplier.id}`} className="btn btn-link">{r.supplier.name}</Link>
+                  {r.allBankFin && (
+                    <span style={{marginLeft:6, padding:"2px 6px", borderRadius:999, fontSize:12, background:"#0ea5e9", color:"#fff"}}>
+                      Saldada por banco
+                    </span>
+                  )}
+                </td>
+                <td data-th="CUIT">{r.supplier.cuit ?? "-"}</td>
+                <td data-th="Banco">{(r.supplier as any).bankName ?? "-"}</td>
+                <td data-th="Cuenta">{(r.supplier as any).bankAccount ?? "-"}</td>
+                <td data-th="Base">{money(r.sums.base)}</td>
+                <td data-th="Coinpay">{money(r.sums.coinpay)}</td>
+                <td data-th="Depositos">{money(r.sums.deposits)}</td>
+                <td data-th="Pendiente"><strong>{money(r.sums.outstanding)}</strong></td>
+                <td data-th="Acciones"><span className="row-actions" style={{display:"inline-flex", gap:8, flexWrap:"wrap"}}><Link href={`/admin/suppliers/${r.supplier.id}/edit`} className="btn btn-secondary">Editar</Link> <SupplierDeleteButton id={r.supplier.id} /></span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </main>
+  );
+}

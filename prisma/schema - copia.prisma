@@ -1,0 +1,403 @@
+// ========= DATASOURCE & GENERATOR =========
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// =============== ENUMS ====================
+enum InvoiceType {
+  PRODUCTS
+  SERVICES
+  JV
+}
+
+enum PaymentMode {
+  CASH
+  CARD
+  OWN_FIN
+  BANK_FIN
+}
+
+enum SupplierInvoiceKind {
+  PROD
+  SERVICE
+  JV
+}
+
+// Nuevos enums para Cuentas a Cobrar (bancos/empresas)
+enum ReceivableSource {
+  CARD
+  BANK_FIN
+}
+
+enum ReceivableStatus {
+  PENDING
+  PARTIALLY_SETTLED
+  SETTLED
+}
+
+// =============== MODELS ===================
+
+model Client {
+  id         String          @id @default(cuid())
+  fullName   String
+  phone      String?
+  documentNo String?
+  email      String?
+  address    String?
+  zip        String?
+  orders     PurchaseOrder[]
+  visits     ClientVisit[] // 👈 historial de visitas
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+}
+
+model Supplier {
+  id               String            @id @default(cuid())
+  name             String
+  cuit             String?
+  phone            String?
+  address          String?
+  zip              String?
+  email            String?
+  bankName         String?
+  bankAccount      String?
+  products         Product[]
+  orders           PurchaseOrder[]
+  payments         SupplierPayment[]
+  supplierInvoices SupplierInvoice[] @relation("SupplierToSupplierInvoice")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model ClientVisit {
+  id       String @id @default(cuid())
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  sellerId String?
+  seller   Seller? @relation(fields: [sellerId], references: [id])
+
+  visitedAt     DateTime @default(now())
+  purchased     Boolean  @default(false) // compró o no
+  purchaseNotes String? // detalle de compra (libre)
+  noBuyReason   String? // motivo si NO compró
+
+  nextVisitAt DateTime? // próxima visita
+  nextNotes   String? // notas para la próxima
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([sellerId])
+  @@index([visitedAt])
+  @@index([nextVisitAt])
+}
+
+model Seller {
+  id                 String              @id @default(cuid())
+  fullName           String
+  phone              String?
+  email              String?
+  commissionBps      Int                 @default(0)
+  commissionPayments CommissionPayment[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  PurchaseOrder      PurchaseOrder[]
+  visits             ClientVisit[] // 👈 opcional, quién realizó la visita
+}
+
+model Alliance {
+  id                 String              @id @default(cuid())
+  name               String
+  phone              String?
+  email              String?
+  commissionBps      Int                 @default(0)
+  commissionPayments CommissionPayment[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  PurchaseOrder      PurchaseOrder[]
+}
+
+model Product {
+  id                   String                @id @default(cuid())
+  name                 String
+  sku                  String                @unique
+  costNoVat            Int
+  salePrice            Int
+  supplierId           String?
+  supplier             Supplier?             @relation(fields: [supplierId], references: [id])
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  PurchaseItem         PurchaseItem[]
+  InvoiceItem          InvoiceItem[]
+  supplierInvoiceItems SupplierInvoiceItem[] @relation("ProductToSupplierInvoiceItem")
+}
+
+model Bank {
+  id        String        @id @default(cuid())
+  name      String
+  accounts  BankAccount[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model BankAccount {
+  id          String           @id @default(cuid())
+  bankId      String
+  bank        Bank             @relation(fields: [bankId], references: [id])
+  alias       String?
+  number      String?
+  currency    String           @default("ARS")
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  settlements BankSettlement[] // 👈 opcional: ver imputaciones que entraron a esta cuenta
+}
+
+// ✅ NUEVO o REEMPLAZAR COMPLETO
+model BankCredit {
+  id        String        @id @default(cuid())
+  orderId   String
+  order     PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount    Int // entero en PESOS (no centavos)
+  note      String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([orderId])
+}
+
+model FinancingPlan {
+  id            String          @id @default(cuid())
+  mode          PaymentMode     @default(CASH)
+  name          String
+  installments  Int
+  interestBps   Int
+  minDownPctBps Int
+  active        Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  orders        PurchaseOrder[]
+
+  @@unique([mode, installments])
+}
+
+model PurchaseOrder {
+  id                 String              @id @default(cuid())
+  code               String              @unique
+  clientId           String?
+  client             Client?             @relation(fields: [clientId], references: [id])
+  sellerId           String?
+  seller             Seller?             @relation(fields: [sellerId], references: [id])
+  allianceId         String?
+  alliance           Alliance?           @relation(fields: [allianceId], references: [id])
+  supplierId         String?
+  supplier           Supplier?           @relation(fields: [supplierId], references: [id])
+  paymentMode        PaymentMode?
+  financingPlanId    String?
+  financingPlan      FinancingPlan?      @relation(fields: [financingPlanId], references: [id])
+  items              PurchaseItem[]
+  discount           Int                 @default(0)
+  downPayment        Int                 @default(0)
+  coinpayAdvance     Int                 @default(0)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  invoices           Invoice[]
+  payments           OrderPayment[]
+  commissionPayments CommissionPayment[]
+  SupplierPayment    SupplierPayment[]
+
+  supplierInvoices SupplierInvoice[] @relation("OrderToSupplierInvoice")
+  bankReceivables  BankReceivable[] // 👈 nuevas cuentas a cobrar (bancos/empresas)
+
+  // ✅ LADO OPUESTO DE LA RELACIÓN (AGREGAR)
+  bankCredits BankCredit[]
+
+  @@index([clientId])
+  @@index([sellerId])
+  @@index([allianceId])
+  @@index([supplierId])
+  @@index([paymentMode])
+}
+
+model PurchaseItem {
+  id        String        @id @default(cuid())
+  orderId   String
+  order     PurchaseOrder @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product       @relation(fields: [productId], references: [id])
+  qty       Int
+  unitPrice Int
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Invoice {
+  id      String        @id @default(cuid())
+  orderId String
+  order   PurchaseOrder @relation(fields: [orderId], references: [id])
+
+  // Tipo de factura (PROD / SERVICE / JV)
+  type InvoiceType
+
+  // Metadatos del comprobante
+  docType String?
+  pos     Int?
+  number  String?
+  date    DateTime?
+
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  items     InvoiceItem[]
+  vatPct    Int?
+}
+
+model InvoiceItem {
+  id        String  @id @default(cuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+
+  // Relación opcional al producto de la orden (cuando la factura es de PRODUCTO)
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+
+  description String? // Para SERVICE / JV o notas
+  qty         Int     @default(1)
+
+  // Guardamos el costo editable en centavos (sin IVA)
+  unitCostNoVat Int?
+  // (Si querés también precio final se puede usar unitPrice)
+  unitPrice     Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CommissionPayment {
+  id         String         @id @default(cuid())
+  sellerId   String?
+  seller     Seller?        @relation(fields: [sellerId], references: [id])
+  allianceId String?
+  alliance   Alliance?      @relation(fields: [allianceId], references: [id])
+  orderId    String?
+  order      PurchaseOrder? @relation(fields: [orderId], references: [id])
+  amount     Int
+  note       String?
+  createdAt  DateTime       @default(now())
+
+  @@index([sellerId])
+  @@index([orderId])
+}
+
+model OrderPayment {
+  id        String        @id @default(cuid())
+  orderId   String
+  order     PurchaseOrder @relation(fields: [orderId], references: [id])
+  amount    Int
+  note      String?
+  createdAt DateTime      @default(now())
+}
+
+model SupplierPayment {
+  id         String         @id @default(cuid())
+  supplierId String
+  supplier   Supplier       @relation(fields: [supplierId], references: [id])
+  orderId    String?
+  order      PurchaseOrder? @relation(fields: [orderId], references: [id])
+  amount     Int
+  note       String?
+  createdAt  DateTime       @default(now())
+
+  @@index([supplierId])
+  @@index([orderId])
+}
+
+// ====== Versión ÚNICA de facturas de proveedor ======
+
+model SupplierInvoice {
+  id         String                @id @default(cuid())
+  orderId    String
+  order      PurchaseOrder         @relation("OrderToSupplierInvoice", fields: [orderId], references: [id])
+  supplierId String
+  supplier   Supplier              @relation("SupplierToSupplierInvoice", fields: [supplierId], references: [id])
+  kind       SupplierInvoiceKind
+  docType    String?
+  pos        Int?
+  number     String?
+  date       DateTime?
+  amountNet  Int? // en centavos; para SERVICE/JV; en PROD se calcula de ítems
+  vatPct     Int? // 0..27; JV se trata como 0
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  items      SupplierInvoiceItem[]
+}
+
+model SupplierInvoiceItem {
+  id            String          @id @default(cuid())
+  invoiceId     String
+  invoice       SupplierInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  orderItemId   String?
+  productId     String?
+  product       Product?        @relation("ProductToSupplierInvoiceItem", fields: [productId], references: [id])
+  qty           Int
+  unitCostCents Int
+  createdAt     DateTime        @default(now())
+}
+
+// ====== Cuentas a Cobrar (Bancos / Empresas) ======
+
+model BankReceivable {
+  id           String           @id @default(cuid())
+  orderId      String
+  order        PurchaseOrder    @relation(fields: [orderId], references: [id])
+  source       ReceivableSource
+  installments Int              @default(1)
+
+  // Monto total esperado a cobrar (base - desc - anticipo - coinpay + interés del plan)
+  grossAmount Int
+
+  // Monto neto efectivamente acreditado (suma de settlements)
+  settledNet Int @default(0)
+
+  status ReceivableStatus @default(PENDING)
+
+  expectedAt DateTime?
+  reference  String?
+
+  settlements BankSettlement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model BankSettlement {
+  id           String         @id @default(cuid())
+  receivableId String
+  receivable   BankReceivable @relation(fields: [receivableId], references: [id], onDelete: Cascade)
+
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id])
+
+  // Neto acreditado (lo que entra a la cuenta bancaria)
+  creditedAmount Int
+
+  // Desglose opcional de costos
+  bankFeeAmount Int?
+  bankInterest  Int?
+
+  note       String?
+  creditedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([receivableId])
+  @@index([bankAccountId])
+}

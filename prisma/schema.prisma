@@ -1,0 +1,589 @@
+// ========= DATASOURCE & GENERATOR =========
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// =============== ENUMS ====================
+enum InvoiceType {
+  PRODUCTS
+  SERVICES
+  JV
+}
+
+enum PaymentMode {
+  CASH
+  CARD
+  OWN_FIN
+  BANK_FIN
+}
+
+enum SupplierInvoiceKind {
+  PROD
+  SERVICE
+  JV
+}
+
+// Nuevos enums para Cuentas a Cobrar (bancos/empresas)
+enum ReceivableSource {
+  CARD
+  BANK_FIN
+}
+
+enum ReceivableStatus {
+  PENDING
+  PARTIALLY_SETTLED
+  SETTLED
+}
+
+// (Declarado antes; hoy no lo usamos directamente, lo dejamos por compat)
+enum VisitOutcome {
+  BOUGHT
+  NO_BUY
+}
+
+// =============== MODELOS ===============
+
+// ---- NUEVO: Dueño multi-tenant ----
+model Distributor {
+  id        String   @id @default(cuid())
+  name      String
+  legalName String?
+  taxId     String?
+  email     String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Back-relations requeridas por Prisma (para evitar P1012)
+  clients              Client[]
+  suppliers            Supplier[]
+  sellers              Seller[]
+  alliances            Alliance[]
+  products             Product[]
+  banks                Bank[]
+  bankAccounts         BankAccount[]
+  bankCredits          BankCredit[]
+  financingPlans       FinancingPlan[]
+  orders               PurchaseOrder[]
+  orderItems           PurchaseItem[]
+  invoices             Invoice[]
+  invoiceItems         InvoiceItem[]
+  commissionPayments   CommissionPayment[]
+  orderPayments        OrderPayment[]
+  supplierPayments     SupplierPayment[]
+  supplierInvoices     SupplierInvoice[]
+  supplierInvoiceItems SupplierInvoiceItem[]
+  receivables          BankReceivable[]
+  settlements          BankSettlement[]
+}
+
+// ---- Clientes ----
+model Client {
+  id            String       @id @default(cuid())
+  // multi-tenant (v1: nullable para migrar sin romper; luego lo hacemos requerido)
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  fullName   String
+  phone      String?
+  documentNo String?
+  email      String?
+  address    String?
+  zip        String?
+
+  orders PurchaseOrder[]
+  visits ClientVisit[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  // Cuando pasemos a requerido, podemos activar unicidades por distribuidor, p.ej.:
+  // @@unique([distributorId, documentNo])
+
+  @@index([distributorId])
+}
+
+// ---- Proveedores ----
+model Supplier {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  name        String
+  cuit        String?
+  phone       String?
+  address     String?
+  zip         String?
+  email       String?
+  bankName    String?
+  bankAccount String?
+
+  products         Product[]
+  orders           PurchaseOrder[]
+  payments         SupplierPayment[]
+  supplierInvoices SupplierInvoice[] @relation("SupplierToSupplierInvoice")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  // @@unique([distributorId, cuit])
+
+  @@index([distributorId])
+}
+
+// ---- Seguimiento / Visitas ----
+// Nota: no necesita distributorId porque hereda por clientId; opcional agregarlo más adelante.
+model ClientVisit {
+  id String @id @default(cuid())
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  sellerId String?
+  seller   Seller? @relation(fields: [sellerId], references: [id])
+
+  visitedAt     DateTime @default(now())
+  purchased     Boolean  @default(false) // compró o no
+  purchaseNotes String? // detalle de compra (libre)
+  noBuyReason   String? // motivo si NO compró
+
+  nextVisitAt DateTime? // próxima visita
+  nextNotes   String? // notas para la próxima
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([sellerId])
+  @@index([visitedAt])
+  @@index([nextVisitAt])
+}
+
+// ---- Vendedores ----
+model Seller {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  fullName      String
+  phone         String?
+  email         String?
+  commissionBps Int     @default(0)
+
+  commissionPayments CommissionPayment[]
+  PurchaseOrder      PurchaseOrder[]
+  visits             ClientVisit[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([distributorId])
+}
+
+// ---- Alianzas ----
+model Alliance {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  name          String
+  phone         String?
+  email         String?
+  commissionBps Int     @default(0)
+
+  commissionPayments CommissionPayment[]
+  PurchaseOrder      PurchaseOrder[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([distributorId])
+}
+
+// ---- Productos ----
+model Product {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  name      String
+  // sku: migramos de @unique global a única por distribuidor.
+  // Como distributorId es NULL en v1, la unicidad compuesta no se va a imponer hasta que lo volvamos requerido.
+  sku       String
+  costNoVat Int
+  salePrice Int
+
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  PurchaseItem         PurchaseItem[]
+  InvoiceItem          InvoiceItem[]
+  supplierInvoiceItems SupplierInvoiceItem[] @relation("ProductToSupplierInvoiceItem")
+
+  @@unique([distributorId, sku]) // activará por completo cuando distributorId sea NOT NULL
+  @@index([distributorId])
+}
+
+// ---- Bancos / Cuentas ----
+model Bank {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  name     String
+  accounts BankAccount[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([distributorId])
+}
+
+model BankAccount {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  bankId   String
+  bank     Bank    @relation(fields: [bankId], references: [id])
+  alias    String?
+  number   String?
+  currency String  @default("ARS")
+
+  settlements BankSettlement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([distributorId])
+}
+
+// ---- Créditos internos (acreditaciones) ----
+model BankCredit {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  orderId String
+  order   PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount  Int
+  note    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([distributorId])
+  @@index([orderId])
+}
+
+// ---- Planes de financiación ----
+model FinancingPlan {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  mode          PaymentMode @default(CASH)
+  name          String
+  installments  Int
+  interestBps   Int
+  minDownPctBps Int
+  active        Boolean     @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders PurchaseOrder[]
+
+  @@unique([distributorId, mode, installments])
+  @@index([distributorId])
+}
+
+// ---- Órdenes ----
+model PurchaseOrder {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  code String @unique
+
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id])
+
+  sellerId String?
+  seller   Seller? @relation(fields: [sellerId], references: [id])
+
+  allianceId String?
+  alliance   Alliance? @relation(fields: [allianceId], references: [id])
+
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+
+  paymentMode     PaymentMode?
+  financingPlanId String?
+  financingPlan   FinancingPlan? @relation(fields: [financingPlanId], references: [id])
+
+  items          PurchaseItem[]
+  discount       Int            @default(0)
+  downPayment    Int            @default(0)
+  coinpayAdvance Int            @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  invoices           Invoice[]
+  payments           OrderPayment[]
+  commissionPayments CommissionPayment[]
+  SupplierPayment    SupplierPayment[]
+
+  supplierInvoices SupplierInvoice[] @relation("OrderToSupplierInvoice")
+
+  bankReceivables BankReceivable[]
+  bankCredits     BankCredit[]
+
+  @@index([distributorId])
+  @@index([clientId])
+  @@index([sellerId])
+  @@index([allianceId])
+  @@index([supplierId])
+  @@index([paymentMode])
+}
+
+// ---- Ítems de la orden ----
+model PurchaseItem {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  orderId   String
+  order     PurchaseOrder @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product       @relation(fields: [productId], references: [id])
+  qty       Int
+  unitPrice Int
+
+  @@index([distributorId])
+  @@index([orderId])
+  @@index([productId])
+}
+
+// ---- Factura al cliente ----
+model Invoice {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  orderId String
+  order   PurchaseOrder @relation(fields: [orderId], references: [id])
+
+  type InvoiceType
+
+  // Metadatos del comprobante
+  docType String?
+  pos     Int?
+  number  String?
+  date    DateTime?
+
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  items     InvoiceItem[]
+  vatPct    Int?
+
+  @@index([distributorId])
+}
+
+model InvoiceItem {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+
+  // Relación opcional al producto de la orden (cuando la factura es de PRODUCTO)
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+
+  description String? // Para SERVICE / JV o notas
+  qty         Int     @default(1)
+
+  // Guardamos el costo editable en centavos (sin IVA)
+  unitCostNoVat Int?
+  // (Si querés también precio final se puede usar unitPrice)
+  unitPrice     Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([distributorId])
+}
+
+// ---- Comisiones, cobros, pagos ----
+model CommissionPayment {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  sellerId   String?
+  seller     Seller?        @relation(fields: [sellerId], references: [id])
+  allianceId String?
+  alliance   Alliance?      @relation(fields: [allianceId], references: [id])
+  orderId    String?
+  order      PurchaseOrder? @relation(fields: [orderId], references: [id])
+
+  amount    Int
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([distributorId])
+  @@index([sellerId])
+  @@index([orderId])
+}
+
+model OrderPayment {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  orderId   String
+  order     PurchaseOrder @relation(fields: [orderId], references: [id])
+  amount    Int
+  note      String?
+  createdAt DateTime      @default(now())
+
+  @@index([distributorId])
+  @@index([orderId])
+}
+
+model SupplierPayment {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  orderId String?
+  order   PurchaseOrder? @relation(fields: [orderId], references: [id])
+
+  amount    Int
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([distributorId])
+  @@index([supplierId])
+  @@index([orderId])
+}
+
+// ---- Facturas de proveedor (único modelo) ----
+model SupplierInvoice {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  orderId String
+  order   PurchaseOrder @relation("OrderToSupplierInvoice", fields: [orderId], references: [id])
+
+  supplierId String
+  supplier   Supplier @relation("SupplierToSupplierInvoice", fields: [supplierId], references: [id])
+
+  kind      SupplierInvoiceKind
+  docType   String?
+  pos       Int?
+  number    String?
+  date      DateTime?
+  amountNet Int? // en centavos; para SERVICE/JV; en PROD se calcula de ítems
+  vatPct    Int? // 0..27; JV se trata como 0
+
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+  items     SupplierInvoiceItem[]
+
+  @@index([distributorId])
+}
+
+model SupplierInvoiceItem {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  invoiceId String
+  invoice   SupplierInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  orderItemId String?
+  productId   String?
+  product     Product? @relation("ProductToSupplierInvoiceItem", fields: [productId], references: [id])
+
+  qty           Int
+  unitCostCents Int
+
+  createdAt DateTime @default(now())
+
+  @@index([distributorId])
+}
+
+// ---- Cuentas a cobrar (bancos/empresas) ----
+model BankReceivable {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  orderId String
+  order   PurchaseOrder @relation(fields: [orderId], references: [id])
+
+  source       ReceivableSource
+  installments Int              @default(1)
+
+  // Monto total esperado a cobrar (base - desc - anticipo - coinpay + interés del plan)
+  grossAmount Int
+
+  // Monto neto efectivamente acreditado (suma de settlements)
+  settledNet Int @default(0)
+
+  status ReceivableStatus @default(PENDING)
+
+  expectedAt DateTime?
+  reference  String?
+
+  settlements BankSettlement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([distributorId])
+  @@index([orderId])
+  @@index([status])
+}
+
+// ---- Acreditaciones bancarias ----
+model BankSettlement {
+  id            String       @id @default(cuid())
+  distributorId String?
+  distributor   Distributor? @relation(fields: [distributorId], references: [id], onDelete: Cascade)
+
+  receivableId String
+  receivable   BankReceivable @relation(fields: [receivableId], references: [id], onDelete: Cascade)
+
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id])
+
+  // Neto acreditado (lo que entra a la cuenta bancaria)
+  creditedAmount Int
+
+  // Desglose opcional de costos
+  bankFeeAmount Int?
+  bankInterest  Int?
+
+  note       String?
+  creditedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([distributorId])
+  @@index([receivableId])
+  @@index([bankAccountId])
+}

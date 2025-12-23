@@ -1,0 +1,97 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+
+type PM = "CASH" | "OWN_FIN" | "CARD" | "BANK_FIN";
+
+function n(v:any){ const x=Number(v); return Number.isFinite(x)?x:0; }
+async function nextCode(){
+  const ts = new Date().toISOString().replace(/[-:TZ\.]/g,"").slice(0,14);
+  return `OC-${ts}`;
+}
+
+// GET: lista simple (últimas 50)
+export async function GET() {
+  const rows = await prisma.purchaseOrder.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    include: {
+      client:  { select: { id:true, fullName:true } },
+      seller:  { select: { id:true, fullName:true } },
+      alliance:{ select: { id:true, name:true } },
+      supplier:{ select: { id:true, name:true } },
+      items:   true,
+      financingPlan: { select: { id:true, name:true, installments:true } }
+    }
+  });
+  const mapped = rows.map(o=>{
+    const subtotal = (o.items||[]).reduce((a,it)=>a+it.qty*it.unitPrice,0);
+    const total    = Math.max(0, subtotal - n(o.discount||0));
+    return {
+      id:o.id, code:o.code, createdAt:o.createdAt,
+      client:o.client?.fullName||null,
+      seller:o.seller?.fullName||null,
+      alliance:o.alliance?.name||null,
+      supplier:o.supplier?.name||null,
+      paymentMode:o.paymentMode,
+      discount:o.discount,
+      downPayment:o.downPayment||0,
+      coinpay:o.coinpay||0,
+      plan:o.financingPlan?{ id:o.financingPlan.id, name:o.financingPlan.name, installments:o.financingPlan.installments }:null,
+      subtotal, total
+    };
+  });
+  return NextResponse.json(mapped);
+}
+
+// POST: crear orden
+export async function POST(req: NextRequest) {
+  const b = await req.json().catch(()=>null);
+  if(!b) return NextResponse.json({error:"JSON inválido"}, {status:400});
+
+  const clientId    = b.clientId ? String(b.clientId) : null;
+  const sellerId    = b.sellerId ? String(b.sellerId) : null;
+  const allianceId  = b.allianceId ? String(b.allianceId) : null;
+  const supplierId  = b.supplierId ? String(b.supplierId) : null;
+  const financingPlanId = b.financingPlanId ? String(b.financingPlanId) : null;
+  const paymentMode = String(b.paymentMode||"CASH") as PM;
+  const discount    = n(b.discount||0);
+  const downPayment = n(b.downPayment||b.down||0);
+  const coinpay     = n(b.coinpay||0);
+
+  const itemsIn = Array.isArray(b.items) ? b.items : [];
+  if (!clientId) return NextResponse.json({error:"clientId requerido"}, {status:400});
+  if (!itemsIn.length) return NextResponse.json({error:"items[] requerido"}, {status:400});
+
+  // valida FKs mínimas
+  if (sellerId)   { const s = await prisma.seller.findUnique({where:{id:sellerId}});     if(!s) return NextResponse.json({error:"sellerId inválido"}, {status:400}); }
+  if (allianceId) { const a = await prisma.alliance.findUnique({where:{id:allianceId}}); if(!a) return NextResponse.json({error:"allianceId inválido"}, {status:400}); }
+  if (supplierId) { const p = await prisma.supplier.findUnique({where:{id:supplierId}}); if(!p) return NextResponse.json({error:"supplierId inválido"}, {status:400}); }
+  if (financingPlanId) { const fp = await prisma.financingPlan.findUnique({where:{id:financingPlanId}}); if(!fp) return NextResponse.json({error:"financingPlanId inválido"}, {status:400}); }
+
+  // completa unitPrice desde producto si no vino
+  const productIds = [...new Set(itemsIn.map((it:any)=>String(it.productId||"")).filter(Boolean))];
+  const prods = await prisma.product.findMany({ where: { id: { in: productIds }}, select:{id:true, salePrice:true, name:true}});
+  const priceById = new Map(prods.map(p=>[p.id, p.salePrice]));
+  const itemData = itemsIn.map((it:any)=>{
+    const pid = String(it.productId||"");
+    const up  = n(it.unitPrice ?? priceById.get(pid) ?? 0);
+    return { productId: pid, qty: n(it.qty||1), unitPrice: up };
+  }).filter(it=>it.productId && it.qty>0);
+
+  if(!itemData.length) return NextResponse.json({error:"items vacíos"}, {status:400});
+
+  const code = await nextCode();
+
+  // crea orden + items
+  const created = await prisma.purchaseOrder.create({
+    data: {
+      code, clientId, sellerId, allianceId, supplierId,
+      paymentMode, discount, downPayment, coinpay,
+      financingPlanId,
+      items: { createMany: { data: itemData } }
+    },
+    include: { items:true }
+  });
+
+  return NextResponse.json(created, {status:201});
+}

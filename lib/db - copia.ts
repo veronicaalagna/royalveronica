@@ -1,0 +1,18 @@
+// Prisma Client singleton para Next.js
+import { PrismaClient } from "@prisma/client";
+
+const createClient = () =>
+  new PrismaClient({
+    log: ["warn", "error"],
+  });
+
+// Evita múltiples instancias en dev por hot-reload
+const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+
+export const prisma = globalForPrisma.prisma ?? createClient();
+
+if (process.env.NODE_ENV !== "production") {
+  globalForPrisma.prisma = prisma;
+}
+
+export default prisma;
